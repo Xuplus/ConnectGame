@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ConnectGame PoC</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f0f13;
+      color: #e8e8f0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px;
+      gap: 24px;
+    }
+
+    h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.05em; color: #a78bfa; }
+    h2 { font-size: 1rem; font-weight: 600; color: #c4b5fd; }
+
+    .card {
+      background: #1a1a24;
+      border: 1px solid #2e2e44;
+      border-radius: 16px;
+      padding: 20px;
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    button {
+      background: #7c3aed;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 14px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+      width: 100%;
+    }
+    button:hover { background: #6d28d9; }
+    button:disabled { background: #3b3b55; color: #888; cursor: default; }
+    button.secondary {
+      background: #2e2e44;
+      color: #c4b5fd;
+    }
+    button.secondary:hover { background: #3a3a55; }
+
+    textarea, input[type="text"] {
+      background: #0f0f13;
+      border: 1px solid #2e2e44;
+      border-radius: 10px;
+      color: #e8e8f0;
+      font-family: monospace;
+      font-size: 0.75rem;
+      padding: 12px;
+      width: 100%;
+      resize: vertical;
+    }
+    textarea { height: 90px; }
+
+    .label {
+      font-size: 0.8rem;
+      color: #888;
+      margin-bottom: -8px;
+    }
+
+    #qr-container {
+      display: flex;
+      justify-content: center;
+      background: #fff;
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+    .dot-yellow { background: #fbbf24; }
+    .dot-green  { background: #34d399; }
+    .dot-red    { background: #f87171; }
+
+    .status-line {
+      font-size: 0.85rem;
+      display: flex;
+      align-items: center;
+    }
+
+    /* Chat */
+    #messages {
+      background: #0f0f13;
+      border: 1px solid #2e2e44;
+      border-radius: 10px;
+      height: 300px;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+
+    .msg {
+      padding: 8px 12px;
+      border-radius: 8px;
+      max-width: 80%;
+      word-break: break-word;
+      line-height: 1.4;
+    }
+    .msg.mine {
+      background: #5b21b6;
+      align-self: flex-end;
+    }
+    .msg.theirs {
+      background: #2e2e44;
+      align-self: flex-start;
+    }
+    .msg .who {
+      font-size: 0.7rem;
+      opacity: 0.6;
+      margin-bottom: 2px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+    .row button { width: auto; flex: 0 0 auto; padding: 14px 18px; }
+    .row input  { flex: 1; }
+
+    .hidden { display: none !important; }
+
+    .note {
+      font-size: 0.78rem;
+      color: #666;
+      line-height: 1.5;
+    }
+
+    .steps {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .steps li {
+      font-size: 0.85rem;
+      color: #aaa;
+      display: flex;
+      gap: 8px;
+    }
+    .steps li::before {
+      content: attr(data-n);
+      color: #7c3aed;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+<h1>ConnectGame PoC</h1>
+
+<!-- ── IDLE ── -->
+<div id="view-idle" class="card">
+  <h2>Serverless P2P connection test</h2>
+  <ul class="steps">
+    <li data-n="1.">One device taps <strong>Host</strong> and shares the link.</li>
+    <li data-n="2.">The other device opens that link (it becomes the Guest).</li>
+    <li data-n="3.">Guest shares their response link back to the Host.</li>
+    <li data-n="4.">Both devices are connected — no server involved.</li>
+  </ul>
+  <button id="btn-host">Host a game</button>
+  <p class="note">If you received a link from a friend, just open it — you'll automatically become the Guest.</p>
+</div>
+
+<!-- ── HOST: share offer ── -->
+<div id="view-host-offer" class="card hidden">
+  <h2>Step 1 — Share this link with your friend</h2>
+  <p class="note">They must open it in their browser. Once they do, they'll get a response link to send back to you.</p>
+  <div id="qr-container"><div id="qr-offer"></div></div>
+  <p class="label">Or copy the link:</p>
+  <textarea id="offer-url" readonly></textarea>
+  <button class="secondary" id="btn-copy-offer">Copy link</button>
+  <hr style="border-color:#2e2e44" />
+  <h2>Step 2 — Paste your friend's response</h2>
+  <p class="label">They'll send you a link — paste it here:</p>
+  <textarea id="answer-input" placeholder="Paste response link here…"></textarea>
+  <button id="btn-connect-answer">Connect</button>
+  <div id="host-status" class="status-line hidden">
+    <span class="status-dot dot-yellow"></span> Connecting…
+  </div>
+</div>
+
+<!-- ── GUEST: share answer ── -->
+<div id="view-guest-answer" class="card hidden">
+  <h2>Step 1 — Processing offer…</h2>
+  <div id="guest-processing" class="status-line">
+    <span class="status-dot dot-yellow"></span> Generating response, please wait…
+  </div>
+  <div id="guest-ready" class="hidden">
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <h2>Step 2 — Send this back to your host</h2>
+      <p class="note">Share this link with the person who sent you the first link.</p>
+      <div id="qr-container-answer" style="display:flex;justify-content:center;background:#fff;border-radius:12px;padding:12px">
+        <div id="qr-answer"></div>
+      </div>
+      <p class="label">Or copy the link:</p>
+      <textarea id="answer-url" readonly></textarea>
+      <button class="secondary" id="btn-copy-answer">Copy link</button>
+      <p class="note">Waiting for the host to connect…</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── CONNECTED ── -->
+<div id="view-connected" class="card hidden">
+  <div class="status-line">
+    <span class="status-dot dot-green"></span>
+    <span id="connected-role"></span> — connected!
+  </div>
+  <div id="messages"></div>
+  <div class="row">
+    <input type="text" id="msg-input" placeholder="Type a message…" maxlength="500" />
+    <button id="btn-send">Send</button>
+  </div>
+</div>
+
+<!-- ── ERROR ── -->
+<div id="view-error" class="card hidden">
+  <div class="status-line">
+    <span class="status-dot dot-red"></span> Connection failed
+  </div>
+  <p id="error-msg" class="note"></p>
+  <button onclick="location.href=location.pathname">Start over</button>
+</div>
+
+<script>
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  function show(id) {
+    document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
+    document.getElementById(id).classList.remove('hidden');
+  }
+
+  function encodeSDP(desc) {
+    return btoa(JSON.stringify({ type: desc.type, sdp: desc.sdp }));
+  }
+
+  function decodeSDP(b64) {
+    return JSON.parse(atob(b64));
+  }
+
+  function makeURL(encoded) {
+    return `${location.origin}${location.pathname}#${encoded}`;
+  }
+
+  function parseHash() {
+    const hash = location.hash.slice(1);
+    if (!hash) return null;
+    try { return decodeSDP(hash); } catch { return null; }
+  }
+
+  function waitForICEComplete(pc) {
+    return new Promise((resolve, reject) => {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      const timeout = setTimeout(() => reject(new Error('ICE gathering timed out')), 15000);
+      pc.addEventListener('icegatheringstatechange', () => {
+        if (pc.iceGatheringState === 'complete') {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+    });
+  }
+
+  function showError(msg) {
+    show('view-error');
+    document.getElementById('error-msg').textContent = msg;
+  }
+
+  function makeQR(elementId, url) {
+    // QRCode.js requires an empty target element
+    const el = document.getElementById(elementId);
+    el.innerHTML = '';
+    new QRCode(el, { text: url, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+  }
+
+  // ── WebRTC setup ─────────────────────────────────────────────────────────
+
+  // No STUN by default — works on local network (same WiFi).
+  // For cross-network play add: { urls: 'stun:stun.l.google.com:19302' }
+  const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+  let pc, dataChannel, myRole;
+
+  function setupDataChannel(ch) {
+    dataChannel = ch;
+    ch.onopen = () => {
+      show('view-connected');
+      document.getElementById('connected-role').textContent =
+        myRole === 'host' ? 'Host' : 'Guest';
+    };
+    ch.onclose = () => showError('The connection was closed.');
+    ch.onerror = () => showError('Data channel error.');
+    ch.onmessage = (e) => {
+      appendMessage(e.data, 'theirs');
+    };
+  }
+
+  function appendMessage(text, side) {
+    const box = document.getElementById('messages');
+    const div = document.createElement('div');
+    div.className = `msg ${side}`;
+    div.innerHTML = `<div class="who">${side === 'mine' ? 'You' : 'Them'}</div>${escapeHTML(text)}`;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function escapeHTML(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Host flow ─────────────────────────────────────────────────────────────
+
+  async function startHost() {
+    myRole = 'host';
+    show('view-host-offer');
+
+    try {
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      dataChannel = pc.createDataChannel('chat');
+      setupDataChannel(dataChannel);
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') showError('Connection failed. Try again.');
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitForICEComplete(pc);
+
+      const encoded = encodeSDP(pc.localDescription);
+      const url = makeURL(encoded);
+
+      document.getElementById('offer-url').value = url;
+      makeQR('qr-offer', url);
+    } catch (err) {
+      showError(`Failed to create offer: ${err.message}`);
+    }
+  }
+
+  async function connectWithAnswer() {
+    const raw = document.getElementById('answer-input').value.trim();
+    if (!raw) return;
+
+    // Accept either a full URL or a raw base64 blob
+    let encoded = raw;
+    try {
+      const u = new URL(raw);
+      encoded = u.hash.slice(1);
+    } catch { /* not a URL, treat as raw base64 */ }
+
+    try {
+      const answerDesc = decodeSDP(encoded);
+      if (answerDesc.type !== 'answer') throw new Error('Expected an answer SDP.');
+      document.getElementById('host-status').classList.remove('hidden');
+      await pc.setRemoteDescription(answerDesc);
+    } catch (err) {
+      showError(`Could not connect: ${err.message}`);
+    }
+  }
+
+  // ── Guest flow ────────────────────────────────────────────────────────────
+
+  async function startGuest(offerDesc) {
+    myRole = 'guest';
+    show('view-guest-answer');
+
+    try {
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      pc.ondatachannel = (e) => setupDataChannel(e.channel);
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed') showError('Connection failed. Try again.');
+      };
+
+      await pc.setRemoteDescription(offerDesc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitForICEComplete(pc);
+
+      const encoded = encodeSDP(pc.localDescription);
+      const url = makeURL(encoded);
+
+      document.getElementById('guest-processing').classList.add('hidden');
+      document.getElementById('guest-ready').classList.remove('hidden');
+      document.getElementById('answer-url').value = url;
+      makeQR('qr-answer', url);
+    } catch (err) {
+      showError(`Failed to process offer: ${err.message}`);
+    }
+  }
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+
+  const parsed = parseHash();
+
+  if (parsed?.type === 'offer') {
+    // Arrived via host's link — we are the guest
+    startGuest(parsed);
+  } else if (parsed?.type === 'answer') {
+    // Host opened the guest's response link in a new tab — apply the answer
+    // (rare path; normally host pastes it into the form)
+    showError('Open your original Host tab and paste this link there, or copy the URL from this page\'s address bar and paste it into the "response" field.');
+  } else {
+    show('view-idle');
+  }
+
+  // ── Event wiring ──────────────────────────────────────────────────────────
+
+  document.getElementById('btn-host').addEventListener('click', startHost);
+
+  document.getElementById('btn-copy-offer').addEventListener('click', () => {
+    navigator.clipboard.writeText(document.getElementById('offer-url').value);
+    document.getElementById('btn-copy-offer').textContent = 'Copied!';
+    setTimeout(() => document.getElementById('btn-copy-offer').textContent = 'Copy link', 2000);
+  });
+
+  document.getElementById('btn-copy-answer').addEventListener('click', () => {
+    navigator.clipboard.writeText(document.getElementById('answer-url').value);
+    document.getElementById('btn-copy-answer').textContent = 'Copied!';
+    setTimeout(() => document.getElementById('btn-copy-answer').textContent = 'Copy link', 2000);
+  });
+
+  document.getElementById('btn-connect-answer').addEventListener('click', connectWithAnswer);
+
+  document.getElementById('btn-send').addEventListener('click', sendMessage);
+  document.getElementById('msg-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  function sendMessage() {
+    const input = document.getElementById('msg-input');
+    const text = input.value.trim();
+    if (!text || !dataChannel || dataChannel.readyState !== 'open') return;
+    dataChannel.send(text);
+    appendMessage(text, 'mine');
+    input.value = '';
+  }
+</script>
+</body>
+</html>
